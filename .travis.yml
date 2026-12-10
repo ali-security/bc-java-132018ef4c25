@@ -1,3 +1,20 @@
 language: java
-jdk:
-  - openjdk8
+dist: jammy
+# bc-java r1rv85 builds with the Gradle 9.1.0 wrapper (needs a JDK 17+ daemon) and :prov,
+# which :pg depends on, has a java25 source set compiled with options.release = 25; upstream
+# ci/test.sh builds and tests on openjdk_25. The old `jdk: openjdk8` cannot start Gradle 9,
+# so Temurin 25 is installed directly (main classes still target release 8).
+
+before_install:
+  - mkdir -p "$HOME/jdk25"
+  - curl -fsSL https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse | tar -xz -C "$HOME/jdk25" --strip-components=1
+  - export JAVA_HOME="$HOME/jdk25" PATH="$HOME/jdk25/bin:$PATH"
+  - java -version
+  # The lint-gate / test-report init script lives in .seal/seal-init.gradle.
+
+install: skip
+
+script:
+  - bash -c 'set -o pipefail; ./gradlew --no-daemon --console=plain -s --init-script .seal/seal-init.gradle :pg:jar :pg:test 2>&1 | tee "$HOME/test.log"'
+  - grep -E "TEST SUMMARY|SKIPPED" "$HOME/test.log"
+  - grep -qE "TEST SUMMARY :pg:test. [1-9][0-9]* tests" "$HOME/test.log"
